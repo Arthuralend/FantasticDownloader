@@ -96,7 +96,7 @@ struct SingularityView: View {
                     .foregroundStyle(Theme.neon)
                     .contentTransition(.numericText())
             } else {
-                Image(systemName: isTargeted ? "arrow.down.circle.fill" : "arrow.down")
+                Image(systemName: isTargeted ? "arrow.down.circle.fill" : "doc.on.clipboard")
                     .font(.system(size: side * 0.07, weight: .light))
                     .foregroundStyle(.white.opacity(isTargeted ? 0.95 : 0.35))
                     .symbolEffect(.pulse, options: .repeating, isActive: isTargeted)

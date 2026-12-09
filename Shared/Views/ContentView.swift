@@ -72,7 +72,13 @@ struct ContentView: View {
         VStack(spacing: 22) {
             header
 
-            SingularityView(intensity: intensity, progress: manager.overallProgress, pulse: pulse, isTargeted: isDropTargeted)
+            Button(action: absorbClipboard) {
+                SingularityView(intensity: intensity, progress: manager.overallProgress, pulse: pulse, isTargeted: isDropTargeted)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(SingularityPressStyle())
+            .accessibilityLabel("Скачать ссылку из буфера обмена")
+            .help("Нажмите, чтобы скачать ссылку из буфера обмена")
                 .frame(maxWidth: 380)
                 .padding(.horizontal, 10)
                 .dropDestination(for: URL.self) { urls, _ in
@@ -140,9 +146,9 @@ struct ContentView: View {
 
     private var dropHint: String {
         #if os(macOS)
-        "Вставьте ссылку или перетащите её прямо в сингулярность"
+        "Скопируйте ссылку и нажмите на круг — или перетащите её прямо в сингулярность"
         #else
-        "YouTube, Instagram, Facebook, TikTok, X и многое другое"
+        "Скопируйте ссылку и нажмите на круг — загрузка начнётся сама"
         #endif
     }
 
@@ -219,6 +225,25 @@ struct ContentView: View {
         #endif
     }
 
+    /// Нажатие на круг: берём ссылку из поля или из буфера обмена и сразу качаем.
+    private func absorbClipboard() {
+        let typed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty {
+            submit(typed)
+            return
+        }
+        guard let text = Clipboard.text(), let url = LinkDetector.urls(in: text).first else {
+            manager.notice = "В буфере обмена нет ссылки. Скопируйте ссылку на видео и нажмите на круг."
+            Haptics.error()
+            return
+        }
+        if manager.items.contains(where: { $0.sourceURL == url && $0.state.isActive }) {
+            manager.notice = "Эта ссылка уже скачивается."
+            return
+        }
+        submit(text)
+    }
+
     private func submit(_ text: String) {
         let added = manager.submit(text, mode: settings.mode)
         if added > 0 {
@@ -235,5 +260,15 @@ struct ContentView: View {
         } else {
             submit(url.absoluteString.replacingOccurrences(of: "fantastic://", with: ""))
         }
+    }
+}
+
+/// Нажатие на сингулярность: лёгкое «проваливание» внутрь.
+private struct SingularityPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .brightness(configuration.isPressed ? 0.08 : 0)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
