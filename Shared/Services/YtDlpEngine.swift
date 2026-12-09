@@ -176,25 +176,18 @@ struct YtDlpEngine: DownloadEngine {
     }
 
     static func classify(_ raw: String, hasFFmpeg: Bool) -> EngineError {
-        let text = raw.lowercased()
-        if text.contains("drm") {
-            return EngineError("Видео защищено DRM (лицензионной защитой правообладателя). Такие видео скачать нельзя.", kind: .drm)
-        }
-        if text.contains("unsupported url") || text.contains("no video formats found")
-            || text.contains("unable to extract") || text.contains("generic") {
+        let error = EngineError.fromYtDlp(raw)
+        if error.kind == .unsupported {
             return EngineError("Сайт не распознан напрямую — ищем видео на странице…", kind: .unsupported)
         }
-        if text.contains("sign in") || text.contains("login") || text.contains("log in")
-            || text.contains("cookies") || text.contains("private") || text.contains("401") || text.contains("403") {
+        if error.kind == .loginRequired {
             return EngineError("Нужен вход в аккаунт. Откройте страницу во встроенном браузере, войдите и запустите видео.\n\n\(raw)",
                                kind: .loginRequired)
         }
-        if text.contains("requested format is not available") {
-            return EngineError(hasFFmpeg
-                               ? "Подходящий формат не найден. Нажмите в Настройках «Обновить yt-dlp» и попробуйте ещё раз."
-                               : "Не найден ffmpeg: видео и звук идут отдельно. Переустановите приложение из последнего DMG.")
+        if !hasFFmpeg && raw.lowercased().contains("requested format is not available") {
+            return EngineError("Не найден ffmpeg: видео и звук идут отдельно. Переустановите приложение из последнего DMG.")
         }
-        return EngineError(raw)
+        return error
     }
 
     // MARK: - Разбор вывода

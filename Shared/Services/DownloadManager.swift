@@ -110,7 +110,7 @@ final class DownloadManager {
             }
             return YtDlpEngine(binary: binary, ffmpeg: manager.ffmpegURL, cookiesBrowser: settings.cookiesBrowser)
             #else
-            throw EngineError("Локальный движок доступен только на macOS")
+            return EmbeddedEngine()
             #endif
         }
     }
@@ -138,7 +138,7 @@ final class DownloadManager {
                     #if os(macOS)
                     analysis = try await sniffAnalysis(for: item, engine: engine, request: request)
                     #else
-                    throw EngineError("Этот сайт не поддерживается", kind: .generic)
+                    throw error
                     #endif
                 }
                 try Task.checkCancellation()

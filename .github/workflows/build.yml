@@ -19,6 +19,19 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
 
+      - name: Prepare embedded engine for iOS
+        run: scripts/fetch-ios-python.sh
+
+      - name: Test embedded engine (yt-dlp + JavaScriptCore + AVFoundation)
+        continue-on-error: true
+        run: |
+          swiftc -O -o jsc-eval scripts/ci/jsc-eval.swift
+          swiftc -O -parse-as-library -o merge-check iOS/MediaMerger.swift scripts/ci/merge-main.swift
+          MERGE_INPUT=merge-input.txt python3 scripts/ci/test_bridge.py "$PWD" "$PWD/jsc-eval"
+          if [ -s merge-input.txt ]; then
+            ./merge-check "$(sed -n 1p merge-input.txt)" "$(sed -n 2p merge-input.txt)" "$RUNNER_TEMP/merged.mp4"
+          fi
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen

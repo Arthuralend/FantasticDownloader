@@ -4,6 +4,9 @@ import Foundation
 enum FormatCatalog {
     static let allItemsID = "all-items"
 
+    /// desktop — yt-dlp + ffmpeg (любые кодеки); mobile — только то, что понимает AVFoundation.
+    enum Target { case desktop, mobile }
+
     struct Format {
         let id: String
         let ext: String
@@ -16,6 +19,7 @@ enum FormatCatalog {
         let abr: Double?
         let size: Int64?
         let hdr: Bool
+        let isHLS: Bool
 
         var hasVideo: Bool { vcodec.map { $0 != "none" } ?? (height != nil) }
         var hasAudio: Bool {
@@ -42,6 +46,7 @@ enum FormatCatalog {
             size = exact ?? approx
             let range = (json["dynamic_range"] as? String)?.uppercased()
             hdr = range != nil && range != "SDR"
+            isHLS = proto.hasPrefix("m3u8")
             if !hasVideo && !hasAudio && vcodec == "none" && acodec == "none" { return nil }
         }
 
@@ -51,6 +56,14 @@ enum FormatCatalog {
         }
 
         var isH264: Bool { (vcodec ?? "").hasPrefix("avc") || (vcodec ?? "").hasPrefix("h264") }
+
+        /// Видео, которое iPhone умеет склеить и воспроизвести (H.264 / HEVC).
+        var isAppleVideo: Bool {
+            let c = (vcodec ?? "").lowercased()
+            return ["avc1", "avc3", "h264", "hvc1", "hev1", "h265"].contains { c.hasPrefix($0) }
+        }
+
+        var isAppleAudio: Bool { (acodec ?? "").lowercased().hasPrefix("mp4a") || ext == "m4a" }
 
         /// Чем больше, тем «лучше» поток при одинаковом разрешении.
         var rank: (Int, Double, Double) { (height ?? 0, fps ?? 0, tbr ?? Double(size ?? 0) / 1_000_000) }
@@ -68,7 +81,8 @@ enum FormatCatalog {
         return codec.split(separator: ".").first.map(String.init)?.uppercased() ?? codec
     }
 
-    static func analysis(from json: [String: Any], mode: DownloadMode, canMerge: Bool) -> MediaAnalysis {
+    static func analysis(from json: [String: Any], mode: DownloadMode, canMerge: Bool,
+                         target: Target = .desktop) -> MediaAnalysis {
         var result = MediaAnalysis()
         result.title = json["title"] as? String
         result.thumbnail = (json["thumbnail"] as? String).flatMap(URL.init(string:))
@@ -93,8 +107,14 @@ enum FormatCatalog {
         }
 
         let formats = (json["formats"] as? [[String: Any]] ?? []).compactMap(Format.init)
-        let videos = formats.filter(\.hasVideo)
-        let audioOnly = formats.filter { $0.hasAudio && !$0.hasVideo }
+        var videos = formats.filter(\.hasVideo)
+        var audioOnly = formats.filter { $0.hasAudio && !$0.hasVideo }
+        if target == .mobile {
+            videos = videos.filter(\.isAppleVideo)
+            if videos.contains(where: { !$0.isHLS }) { videos = videos.filter { !$0.isHLS } }
+            let aac = audioOnly.filter(\.isAppleAudio)
+            if !aac.isEmpty { audioOnly = aac }
+        }
         let bestAudio = audioOnly.max { ($0.abr ?? $0.tbr ?? 0) < ($1.abr ?? $1.tbr ?? 0) }
 
         var options: [DownloadOption] = []
@@ -114,7 +134,7 @@ enum FormatCatalog {
                 options.append(videoOption(format, bestAudio: bestAudio, original: index == 0))
             }
             // Совместимый вариант для QuickTime/iPhone, если оригинал не H.264.
-            if let top = ordered.first, !top.isH264,
+            if target == .desktop, let top = ordered.first, !top.isH264,
                let h264 = usable.filter(\.isH264).max(by: { $0.rank < $1.rank }) {
                 var option = videoOption(h264, bestAudio: bestAudio.flatMap { Self.preferAAC(audioOnly) ?? $0 }, original: false)
                 option.id = "compat-\(h264.id)"
@@ -129,8 +149,9 @@ enum FormatCatalog {
             let bitrate = (bestAudio?.abr).map { " · \(Int($0)) кбит/с" } ?? ""
             options.append(DownloadOption(id: "audio-original", kind: .audio, title: "Звук · оригинал",
                                           subtitle: "\(audioCodec ?? "аудио")\(bitrate) · без перекодирования",
-                                          isRecommended: mode == .audio, formatSelector: "ba/b"))
-            if canMerge {
+                                          isRecommended: mode == .audio, formatSelector: "ba/b",
+                                          videoFormatID: bestAudio?.id))
+            if canMerge && target == .desktop {
                 options.append(DownloadOption(id: "audio-mp3", kind: .audio, title: "Звук · MP3",
                                               subtitle: "320 кбит/с · для любых плееров",
                                               formatSelector: "ba/b", extractMP3: true))
@@ -167,7 +188,9 @@ enum FormatCatalog {
         }
         return DownloadOption(id: "v-\(format.id)", kind: .video, title: title,
                               subtitle: parts.joined(separator: " · ") + sizeSuffix(format, format.hasAudio ? nil : bestAudio),
-                              isRecommended: original, formatSelector: selector)
+                              isRecommended: original, formatSelector: selector,
+                              videoFormatID: format.id,
+                              audioFormatID: format.hasAudio ? nil : bestAudio?.id)
     }
 
     private static func sizeSuffix(_ video: Format, _ audio: Format?) -> String {

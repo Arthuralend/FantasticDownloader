@@ -7,7 +7,7 @@ enum EngineKind: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .automatic: "Авто"
-        case .ytdlp: "Локальный (yt-dlp)"
+        case .ytdlp: "Встроенный (yt-dlp)"
         case .cobalt: "Сервер (cobalt API)"
         }
     }
@@ -52,7 +52,7 @@ final class AppSettings {
         #if os(macOS)
         return engine == .automatic ? .ytdlp : engine
         #else
-        return .cobalt
+        return engine == .cobalt ? .cobalt : .ytdlp
         #endif
     }
 

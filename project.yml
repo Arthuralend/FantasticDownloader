@@ -21,7 +21,14 @@ targets:
     platform: iOS
     sources:
       - Shared
-      - iOS
+      - path: iOS
+        excludes:
+          - "python-app/**"
+    dependencies:
+      - framework: Vendor/Python.xcframework
+        embed: true
+      - sdk: JavaScriptCore.framework
+      - sdk: AVFoundation.framework
     settings:
       base:
         PRODUCT_NAME: Fantastic Downloader
@@ -29,6 +36,21 @@ targets:
         INFOPLIST_FILE: iOS/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: iOS/FantasticDownloader-Bridging-Header.h
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CLANG_ENABLE_MODULES: YES
+    postBuildScripts:
+      - name: Install embedded Python and yt-dlp
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          # Без подписи (CI) встроенные модули подписываем ad-hoc; AltStore/Sideloadly переподпишут.
+          export EXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+          rsync -a --delete "$PROJECT_DIR/iOS/python-app/" "$CODESIGNING_FOLDER_PATH/app/"
+          rsync -a --delete "$PROJECT_DIR/Vendor/app_packages/" "$CODESIGNING_FOLDER_PATH/app_packages/"
+          source "$PROJECT_DIR/Vendor/Python.xcframework/build/utils.sh"
+          install_python Vendor/Python.xcframework app
+          install_site_packages Vendor/Python.xcframework app_packages
 
   FantasticDownloader-macOS:
     type: application

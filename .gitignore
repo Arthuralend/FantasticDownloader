@@ -6,3 +6,4 @@ build/
 *.ipa
 *.dmg
 .tools-cache/
+Vendor/

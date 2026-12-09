@@ -19,8 +19,24 @@ struct SettingsView: View {
         Form {
             #if os(macOS)
             engineSection
-            #endif
             serverSection
+            #else
+            Section {
+                Picker("Движок", selection: Binding(
+                    get: { settings.engine == .cobalt ? EngineKind.cobalt : EngineKind.ytdlp },
+                    set: { settings.engine = $0 })) {
+                    Text("Встроенный").tag(EngineKind.ytdlp)
+                    Text("Свой сервер (cobalt)").tag(EngineKind.cobalt)
+                }
+            } header: {
+                Text("Загрузка")
+            } footer: {
+                Text("Встроенный движок работает прямо на iPhone: yt-dlp, JavaScriptCore для YouTube и склейка дорожек через AVFoundation. Сервер нужен только если вы хотите обрабатывать ссылки на своём компьютере.")
+            }
+            if settings.engine == .cobalt {
+                serverSection
+            }
+            #endif
             qualitySection
             #if os(iOS)
             Section("Сохранение") {
@@ -155,7 +171,7 @@ struct SettingsView: View {
             Text("Сервер (cobalt API)")
         } footer: {
             #if os(iOS)
-            Text("iOS не позволяет запускать загрузчики внутри приложения, поэтому ссылка обрабатывается сервером cobalt (открытый проект). Разверните свой сервер одной командой — инструкция в README (папка server/).")
+            Text("Сервер cobalt (открытый проект) разворачивается одной командой — инструкция в README (папка server/).")
             #else
             Text("Используется, если выбран движок «Сервер». Свой сервер разворачивается одной командой — см. папку server/ в репозитории.")
             #endif

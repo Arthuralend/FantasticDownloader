@@ -13,8 +13,11 @@ struct DownloadOption: Identifiable, Hashable, Sendable {
     var subtitle: String
     var isRecommended = false
 
-    /// Значение для `yt-dlp -f`.
+    /// Значение для `yt-dlp -f` (macOS).
     var formatSelector: String?
+    /// iOS: видео- и аудиопоток качаются отдельно и склеиваются AVFoundation.
+    var videoFormatID: String?
+    var audioFormatID: String?
     /// Перекодировать звук в MP3.
     var extractMP3 = false
     /// Номер элемента на странице (для `--playlist-items`).

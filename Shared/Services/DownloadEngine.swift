@@ -55,3 +55,26 @@ struct EngineError: LocalizedError, Sendable {
 
     var errorDescription: String? { message }
 }
+
+extension EngineError {
+    /// Переводит сообщение yt-dlp в понятную ошибку с типом.
+    static func fromYtDlp(_ raw: String) -> EngineError {
+        let text = raw.lowercased()
+        if text.contains("drm") {
+            return EngineError("Видео защищено DRM (лицензионной защитой правообладателя). Такие видео скачать нельзя.", kind: .drm)
+        }
+        if text.contains("unsupported url") || text.contains("no video formats found")
+            || text.contains("unable to extract") || text.contains("[generic]") {
+            return EngineError("Сайт не распознан: видео на этой странице не найдено.", kind: .unsupported)
+        }
+        if text.contains("sign in") || text.contains("login") || text.contains("log in")
+            || text.contains("cookies") || text.contains("private") || text.contains("http error 401")
+            || text.contains("http error 403") {
+            return EngineError("Нужен вход в аккаунт или доступ ограничен.\n\n\(raw)", kind: .loginRequired)
+        }
+        if text.contains("requested format is not available") {
+            return EngineError("Подходящий формат не найден. Попробуйте другой вариант качества или обновите приложение.")
+        }
+        return EngineError(raw)
+    }
+}
