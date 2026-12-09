@@ -32,12 +32,21 @@ jobs:
             -derivedDataPath build \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
             build > xcodebuild.log 2>&1 || { grep -E "error:" xcodebuild.log | sort -u | head -150; tail -30 xcodebuild.log; exit 1; }
+
+      - name: Embed download engine and package DMGs
+        run: |
           mkdir -p dist
-          ditto -c -k --keepParent "build/Build/Products/Release/Fantastic Downloader.app" "dist/FantasticDownloader-macOS.zip"
-          mkdir -p dmg
-          cp -R "build/Build/Products/Release/Fantastic Downloader.app" dmg/
-          ln -s /Applications dmg/Applications
-          hdiutil create -volname "Fantastic Downloader" -srcfolder dmg -ov -format UDZO "dist/FantasticDownloader.dmg"
+          for arch in arm64 x86_64; do
+            label=$([ "$arch" = arm64 ] && echo AppleSilicon || echo Intel)
+            stage="stage-$arch"
+            rm -rf "$stage" && mkdir -p "$stage"
+            cp -R "build/Build/Products/Release/Fantastic Downloader.app" "$stage/"
+            scripts/embed-tools.sh "$stage/Fantastic Downloader.app" "$arch"
+            ln -s /Applications "$stage/Applications"
+            hdiutil create -volname "Fantastic Downloader" -srcfolder "$stage" -ov -format UDZO \
+              "dist/FantasticDownloader-$label.dmg"
+          done
+          ls -lh dist
 
       - name: Build iOS app (unsigned)
         run: |

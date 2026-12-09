@@ -7,18 +7,61 @@ struct YtDlpEngine: DownloadEngine {
     let ffmpeg: URL?
     let cookiesBrowser: String?
 
-    func run(_ request: EngineRequest, report: @escaping @Sendable (EngineUpdate) -> Void) async throws -> [URL] {
+    // MARK: - Окружение
+
+    private var environment: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = [YtDlpManager.binDirectory.path, YtDlpManager.bundledDirectory.path,
+                       "/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin"]
+            .joined(separator: ":")
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        return env
+    }
+
+    private func commonArguments(context: PageContext?) -> [String] {
+        var args = ["--no-warnings"]
+        if let ffmpeg { args += ["--ffmpeg-location", ffmpeg.path] }
+        if let context {
+            args += ["--referer", context.pageURL.absoluteString, "--user-agent", context.userAgent]
+            if let origin = Self.origin(of: context.pageURL) {
+                args += ["--add-header", "Origin: \(origin)"]
+            }
+            if let cookies = context.cookiesFile { args += ["--cookies", cookies.path] }
+        } else if let cookiesBrowser, !cookiesBrowser.isEmpty {
+            args += ["--cookies-from-browser", cookiesBrowser]
+        }
+        return args
+    }
+
+    private static func origin(of url: URL) -> String? {
+        guard let scheme = url.scheme, let host = url.host else { return nil }
+        return url.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
+    }
+
+    // MARK: - Анализ
+
+    func analyze(_ request: EngineRequest, context: PageContext?) async throws -> MediaAnalysis {
+        let args = commonArguments(context: context)
+            + ["-J", "--flat-playlist", "--no-playlist", request.url.absoluteString]
+        let output = try await ProcessRunner.run(binary, args, environment: environment)
+        guard output.status == 0,
+              let json = try? JSONSerialization.jsonObject(with: output.stdout) as? [String: Any] else {
+            throw Self.classify(Self.lastError(in: output.stderr) ?? "yt-dlp не смог разобрать ссылку", hasFFmpeg: ffmpeg != nil)
+        }
+        return FormatCatalog.analysis(from: json, mode: request.mode, canMerge: ffmpeg != nil)
+    }
+
+    // MARK: - Загрузка
+
+    func run(_ request: EngineRequest, option: DownloadOption?, context: PageContext?,
+             report: @escaping @Sendable (EngineUpdate) -> Void) async throws -> [URL] {
         report(.resolving)
 
         let process = Process()
         process.executableURL = binary
-        process.arguments = arguments(for: request)
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = [YtDlpManager.binDirectory.path, "/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin"]
-            .joined(separator: ":")
-        env["PYTHONUNBUFFERED"] = "1"
-        env["PYTHONIOENCODING"] = "utf-8"
-        process.environment = env
+        process.arguments = arguments(for: request, option: option, context: context)
+        process.environment = environment
         process.currentDirectoryURL = request.destination
 
         let stdout = Pipe()
@@ -69,20 +112,15 @@ struct YtDlpEngine: DownloadEngine {
 
         let files = state.files.filter { FileManager.default.fileExists(atPath: $0.path) }
         if process.terminationStatus != 0 || files.isEmpty {
-            var message = state.errorMessage ?? "yt-dlp завершился с кодом \(process.terminationStatus)"
-            if message.contains("Requested format is not available") {
-                message = ffmpeg == nil
-                    ? "Нужен ffmpeg: YouTube отдаёт видео и звук отдельно. Откройте Настройки → «Установить недостающее»."
-                    : "Подходящий формат не найден. Обновите компоненты в Настройках и попробуйте другое качество."
-            }
-            throw EngineError(message)
+            throw Self.classify(state.errorMessage ?? "yt-dlp завершился с кодом \(process.terminationStatus)",
+                                hasFFmpeg: ffmpeg != nil)
         }
         return files
     }
 
-    private func arguments(for request: EngineRequest) -> [String] {
-        var args = [
-            "--newline", "--progress", "--no-simulate", "--no-playlist", "--no-mtime",
+    private func arguments(for request: EngineRequest, option: DownloadOption?, context: PageContext?) -> [String] {
+        var args = commonArguments(context: context) + [
+            "--newline", "--progress", "--no-simulate", "--no-mtime",
             "--progress-template",
             "download:FDPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s",
             "--print", "before_dl:FDTITLE %(title)s",
@@ -91,32 +129,75 @@ struct YtDlpEngine: DownloadEngine {
             "-P", request.destination.path,
             "-o", "%(title).150B [%(id)s].%(ext)s",
         ]
-        if let ffmpeg {
-            args += ["--ffmpeg-location", ffmpeg.path]
-        }
-        if let cookiesBrowser, !cookiesBrowser.isEmpty {
-            args += ["--cookies-from-browser", cookiesBrowser]
+
+        // Какой элемент страницы качать
+        if let item = option?.playlistItem {
+            args += ["--yes-playlist", "--playlist-items", String(item)]
+        } else if option?.id == FormatCatalog.allItemsID {
+            args += ["--yes-playlist"]
+        } else {
+            args += ["--no-playlist"]
         }
 
-        switch request.mode {
-        case .audio:
-            if ffmpeg != nil {
-                args += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
-            } else {
-                args += ["-f", "ba[ext=m4a]/ba"]
+        // Формат
+        if let option, let selector = option.formatSelector {
+            args += ["-f", selector]
+            if option.extractMP3 {
+                args += ["-x", "--audio-format", "mp3", "--audio-quality", "0"]
             }
-        case .video:
-            let sort = request.quality.maxHeight.map { "res:\($0),vcodec:h264,acodec:m4a" } ?? "res,vcodec:h264,acodec:m4a"
-            if ffmpeg != nil {
-                args += ["-f", "bv*+ba/b/bv*", "-S", sort, "--merge-output-format", "mp4"]
-            } else {
-                // Без ffmpeg нельзя склеить отдельные дорожки — берём лучший единый файл.
-                args += ["-f", "b/w", "-S", sort]
+        } else {
+            switch request.mode {
+            case .audio:
+                if ffmpeg != nil {
+                    args += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
+                } else {
+                    args += ["-f", "ba[ext=m4a]/ba/b"]
+                }
+            case .video:
+                // «Оригинал»: лучший поток как есть, без перекодирования.
+                args += ["-f", ffmpeg != nil ? "bv*+ba/b/bv*" : "b/w"]
+                if let height = request.quality.maxHeight {
+                    args += ["-S", "res:\(height)"]
+                }
             }
         }
-        args.append(request.url.absoluteString)
+        // Склейка без перекодирования; mkv — если кодеки не помещаются в mp4.
+        args += ["--merge-output-format", "mp4/mkv"]
+
+        args.append((option?.mediaURL ?? request.url).absoluteString)
         return args
     }
+
+    // MARK: - Ошибки
+
+    private static func lastError(in stderr: String) -> String? {
+        stderr.split(separator: "\n").last { $0.hasPrefix("ERROR:") }
+            .map { $0.dropFirst(6).trimmingCharacters(in: .whitespaces) }
+    }
+
+    static func classify(_ raw: String, hasFFmpeg: Bool) -> EngineError {
+        let text = raw.lowercased()
+        if text.contains("drm") {
+            return EngineError("Видео защищено DRM (лицензионной защитой правообладателя). Такие видео скачать нельзя.", kind: .drm)
+        }
+        if text.contains("unsupported url") || text.contains("no video formats found")
+            || text.contains("unable to extract") || text.contains("generic") {
+            return EngineError("Сайт не распознан напрямую — ищем видео на странице…", kind: .unsupported)
+        }
+        if text.contains("sign in") || text.contains("login") || text.contains("log in")
+            || text.contains("cookies") || text.contains("private") || text.contains("401") || text.contains("403") {
+            return EngineError("Нужен вход в аккаунт. Откройте страницу во встроенном браузере, войдите и запустите видео.\n\n\(raw)",
+                               kind: .loginRequired)
+        }
+        if text.contains("requested format is not available") {
+            return EngineError(hasFFmpeg
+                               ? "Подходящий формат не найден. Нажмите в Настройках «Обновить yt-dlp» и попробуйте ещё раз."
+                               : "Не найден ffmpeg: видео и звук идут отдельно. Переустановите приложение из последнего DMG.")
+        }
+        return EngineError(raw)
+    }
+
+    // MARK: - Разбор вывода
 
     /// Разбор вывода yt-dlp (вызывается из фоновых задач).
     private final class ParseState: @unchecked Sendable {
@@ -158,10 +239,7 @@ struct YtDlpEngine: DownloadEngine {
 
         func handleError(line: String) {
             guard line.hasPrefix("ERROR:") else { return }
-            var message = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
-            if message.contains("login") || message.contains("cookies") {
-                message += "\n\nПодсказка: включите «Cookies из браузера» в настройках."
-            }
+            let message = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
             lock.withLock { _error = message }
         }
     }

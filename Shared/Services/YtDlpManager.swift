@@ -10,7 +10,7 @@ final class YtDlpManager {
     static let shared = YtDlpManager()
 
     enum Tool: String, CaseIterable, Identifiable {
-        case ytdlp, ffmpeg, deno
+        case ytdlp, ffmpeg, ffprobe, deno
 
         var id: String { rawValue }
 
@@ -18,6 +18,7 @@ final class YtDlpManager {
             switch self {
             case .ytdlp: "yt-dlp"
             case .ffmpeg: "ffmpeg"
+            case .ffprobe: "ffprobe"
             case .deno: "deno"
             }
         }
@@ -26,6 +27,7 @@ final class YtDlpManager {
             switch self {
             case .ytdlp: "загрузчик"
             case .ffmpeg: "склейка видео и звука, MP3"
+            case .ffprobe: "анализ медиа для конвертации"
             case .deno: "нужен для YouTube"
             }
         }
@@ -34,12 +36,13 @@ final class YtDlpManager {
             switch self {
             case .ytdlp: "yt-dlp"
             case .ffmpeg: "ffmpeg"
+            case .ffprobe: "ffprobe"
             case .deno: "deno"
             }
         }
 
         var versionArguments: [String] {
-            self == .ffmpeg ? ["-version"] : ["--version"]
+            (self == .ffmpeg || self == .ffprobe) ? ["-version"] : ["--version"]
         }
 
         var downloadURL: URL {
@@ -51,8 +54,8 @@ final class YtDlpManager {
             switch self {
             case .ytdlp:
                 return URL(string: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos")!
-            case .ffmpeg:
-                return URL(string: "https://ffmpeg.martin-riedl.de/redirect/latest/macos/\(arm ? "arm64" : "amd64")/release/ffmpeg.zip")!
+            case .ffmpeg, .ffprobe:
+                return URL(string: "https://ffmpeg.martin-riedl.de/redirect/latest/macos/\(arm ? "arm64" : "amd64")/release/\(binaryName).zip")!
             case .deno:
                 return URL(string: "https://github.com/denoland/deno/releases/latest/download/deno-\(arm ? "aarch64" : "x86_64")-apple-darwin.zip")!
             }
@@ -61,11 +64,29 @@ final class YtDlpManager {
         var isZip: Bool { self != .ytdlp }
     }
 
+    /// Откуда взят инструмент.
+    enum Source: Equatable {
+        /// Встроен в приложение (Contents/Helpers).
+        case bundled
+        /// Скачан или обновлён приложением (Application Support).
+        case downloaded
+        /// Установлен в системе (Homebrew).
+        case system
+
+        var label: String {
+            switch self {
+            case .bundled: "встроенный"
+            case .downloaded: "обновлён"
+            case .system: "системный"
+            }
+        }
+    }
+
     enum ToolStatus: Equatable {
         case checking
         case missing
         case installing(Double?)
-        case ready(version: String, managed: Bool)
+        case ready(version: String, source: Source)
         case failed(String)
     }
 
@@ -79,6 +100,11 @@ final class YtDlpManager {
     /// Папка с инструментами, которые приложение скачало само.
     nonisolated static var binDirectory: URL {
         Storage.supportDirectory.appendingPathComponent("bin", isDirectory: true)
+    }
+
+    /// Папка со встроенным движком внутри .app.
+    nonisolated static var bundledDirectory: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
     }
 
     private init() {
@@ -99,17 +125,23 @@ final class YtDlpManager {
         let fm = FileManager.default
         for tool in Tool.allCases {
             if case .installing = statuses[tool] { continue }
-            let managed = Self.binDirectory.appendingPathComponent(tool.binaryName)
-            let candidates = [managed.path, "/opt/homebrew/bin/\(tool.binaryName)", "/usr/local/bin/\(tool.binaryName)"]
-            guard let path = candidates.first(where: { fm.isExecutableFile(atPath: $0) }) else {
+            let downloaded = Self.binDirectory.appendingPathComponent(tool.binaryName)
+            let bundled = Self.bundledDirectory.appendingPathComponent(tool.binaryName)
+            let system = ["/opt/homebrew/bin/\(tool.binaryName)", "/usr/local/bin/\(tool.binaryName)"]
+                .map { (URL(fileURLWithPath: $0), Source.system) }
+            // yt-dlp: обновлённая версия важнее встроенной (YouTube часто меняется).
+            // Остальное: встроенное в приоритете.
+            let ordered: [(URL, Source)] = tool == .ytdlp
+                ? [(downloaded, .downloaded), (bundled, .bundled)] + system
+                : [(bundled, .bundled), (downloaded, .downloaded)] + system
+            guard let (url, source) = ordered.first(where: { fm.isExecutableFile(atPath: $0.0.path) }) else {
                 paths[tool] = nil
                 statuses[tool] = .missing
                 continue
             }
-            let url = URL(fileURLWithPath: path)
             paths[tool] = url
             let version = await Self.version(of: url, arguments: tool.versionArguments, tool: tool)
-            statuses[tool] = .ready(version: version ?? "установлен", managed: url == managed)
+            statuses[tool] = .ready(version: version ?? "установлен", source: source)
         }
     }
 
@@ -122,12 +154,25 @@ final class YtDlpManager {
         }
     }
 
-    /// Переустанавливает (обновляет) все инструменты, которые скачивало приложение.
-    func updateManaged() async {
+    /// Обновляет yt-dlp до последней версии (кладётся поверх встроенной).
+    func updateYtDlp() async {
+        await install(.ytdlp)
+    }
+
+    /// Убирает скачанное обновление и возвращается к встроенной версии.
+    func resetToBundled() async {
         for tool in Tool.allCases {
-            if case .ready(_, let managed) = status(of: tool), !managed { continue }
-            await install(tool)
+            try? FileManager.default.removeItem(at: Self.binDirectory.appendingPathComponent(tool.binaryName))
         }
+        await refresh()
+    }
+
+    var hasDownloadedOverrides: Bool {
+        Tool.allCases.contains { if case .ready(_, .downloaded) = status(of: $0) { true } else { false } }
+    }
+
+    var hasBundledEngine: Bool {
+        FileManager.default.isExecutableFile(atPath: Self.bundledDirectory.appendingPathComponent("yt-dlp").path)
     }
 
     func install(_ tool: Tool) async {
@@ -227,7 +272,7 @@ final class YtDlpManager {
             switch tool {
             case .ytdlp:
                 return line.trimmingCharacters(in: .whitespaces)
-            case .ffmpeg:
+            case .ffmpeg, .ffprobe:
                 // «ffmpeg version 7.1 Copyright …» → «7.1»
                 let parts = line.split(separator: " ")
                 return parts.count > 2 ? String(parts[2]) : line

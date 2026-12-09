@@ -28,6 +28,8 @@ final class AppSettings {
     var mode: DownloadMode { didSet { defaults.set(mode.rawValue, forKey: "mode") } }
     var saveToPhotos: Bool { didSet { defaults.set(saveToPhotos, forKey: "saveToPhotos") } }
     var maxConcurrent: Int { didSet { defaults.set(maxConcurrent, forKey: "maxConcurrent") } }
+    /// Показывать выбор качества / видео, если вариантов несколько.
+    var askForVariant: Bool { didSet { defaults.set(askForVariant, forKey: "askForVariant") } }
     var hapticsEnabled: Bool { didSet { defaults.set(hapticsEnabled, forKey: "haptics") } }
     /// macOS: браузер, из которого yt-dlp берёт cookies (для Instagram/Facebook и приватного контента).
     var cookiesBrowser: String { didSet { defaults.set(cookiesBrowser, forKey: "cookiesBrowser") } }
@@ -36,10 +38,11 @@ final class AppSettings {
         engine = EngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .automatic
         cobaltURL = defaults.string(forKey: "cobaltURL") ?? ""
         cobaltAPIKey = defaults.string(forKey: "cobaltAPIKey") ?? ""
-        quality = VideoQuality(rawValue: defaults.string(forKey: "quality") ?? "") ?? .q1080
+        quality = VideoQuality(rawValue: defaults.string(forKey: "quality") ?? "") ?? .max
         mode = DownloadMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .video
         saveToPhotos = defaults.object(forKey: "saveToPhotos") as? Bool ?? true
         maxConcurrent = defaults.object(forKey: "maxConcurrent") as? Int ?? 3
+        askForVariant = defaults.object(forKey: "askForVariant") as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: "haptics") as? Bool ?? true
         cookiesBrowser = defaults.string(forKey: "cookiesBrowser") ?? ""
     }

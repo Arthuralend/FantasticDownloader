@@ -9,6 +9,9 @@ struct ContentView: View {
     @State private var isDropTargeted = false
     @State private var showSettings = false
     @State private var previewURL: URL?
+    #if os(macOS)
+    @State private var browserTarget: BrowserTarget?
+    #endif
 
     var body: some View {
         GeometryReader { proxy in
@@ -48,6 +51,12 @@ struct ContentView: View {
                 .presentationDetents([.large])
         }
         .onOpenURL(perform: handleDeepLink)
+        #if os(macOS)
+        .sheet(item: $browserTarget) { target in
+            BrowserView(startURL: target.url)
+                .environment(manager)
+        }
+        #endif
         .onChange(of: manager.notice) { _, notice in
             guard notice != nil else { return }
             Task {
@@ -168,7 +177,7 @@ struct ContentView: View {
             } else {
                 LazyVStack(spacing: 12) {
                     ForEach(manager.items) { item in
-                        DownloadRow(item: item) { previewURL = $0 }
+                        DownloadRow(item: item, onPreview: { previewURL = $0 }, onOpenBrowser: openBrowser)
                             .transition(.asymmetric(insertion: .scale(scale: 0.85).combined(with: .opacity),
                                                     removal: .opacity))
                     }
@@ -202,6 +211,12 @@ struct ContentView: View {
         if manager.overallProgress != nil { return 1 }
         if !manager.activeItems.isEmpty { return 0.75 }
         return 0.3
+    }
+
+    private func openBrowser(_ url: URL) {
+        #if os(macOS)
+        browserTarget = BrowserTarget(url: url)
+        #endif
     }
 
     private func submit(_ text: String) {

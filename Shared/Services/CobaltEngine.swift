@@ -26,7 +26,8 @@ struct CobaltEngine: DownloadEngine {
         let error: APIError?
     }
 
-    func run(_ request: EngineRequest, report: @escaping @Sendable (EngineUpdate) -> Void) async throws -> [URL] {
+    func run(_ request: EngineRequest, option: DownloadOption?, context: PageContext?,
+             report: @escaping @Sendable (EngineUpdate) -> Void) async throws -> [URL] {
         report(.resolving)
         let response = try await resolve(request)
 

@@ -69,10 +69,16 @@ struct SettingsView: View {
             }
 
             HStack {
-                Button("Установить недостающее") { Task { await ytdlp.installMissing() } }
-                    .disabled(ytdlp.isBusy || YtDlpManager.Tool.allCases.allSatisfy { ytdlp.paths[$0] != nil })
-                Button("Обновить") { Task { await ytdlp.updateManaged() } }
+                Button("Обновить yt-dlp") { Task { await ytdlp.updateYtDlp() } }
                     .disabled(ytdlp.isBusy)
+                if ytdlp.hasBundledEngine && ytdlp.hasDownloadedOverrides {
+                    Button("Вернуть встроенный") { Task { await ytdlp.resetToBundled() } }
+                        .disabled(ytdlp.isBusy)
+                }
+                if YtDlpManager.Tool.allCases.contains(where: { ytdlp.paths[$0] == nil }) {
+                    Button("Установить недостающее") { Task { await ytdlp.installMissing() } }
+                        .disabled(ytdlp.isBusy)
+                }
                 Spacer()
                 Button("Проверить") { Task { await ytdlp.refresh() } }
                     .disabled(ytdlp.isBusy)
@@ -93,7 +99,7 @@ struct SettingsView: View {
         } header: {
             Text("Локальная загрузка")
         } footer: {
-            Text("Компоненты скачиваются автоматически при первом запуске. yt-dlp поддерживает более 1000 сайтов, ffmpeg склеивает видео со звуком, deno нужен для YouTube. Cookies помогают с Instagram, Facebook и контентом, требующим входа.")
+            Text("Движок встроен в приложение. Если какой-то сайт перестал скачиваться, нажмите «Обновить yt-dlp». yt-dlp поддерживает более 1000 сайтов, ffmpeg склеивает видео со звуком, deno нужен для YouTube. Cookies помогают с Instagram, Facebook и контентом, требующим входа.")
         }
         .task { await ytdlp.refresh() }
     }
@@ -111,8 +117,8 @@ struct SettingsView: View {
             } else {
                 ProgressView().controlSize(.small)
             }
-        case .ready(let version, let managed):
-            Text(managed ? version : "\(version) · системный")
+        case .ready(let version, let source):
+            Text("\(version) · \(source.label)")
                 .font(Theme.mono(12)).foregroundStyle(Theme.cyan)
         case .failed(let message):
             Text(message).foregroundStyle(.red).font(.caption).lineLimit(2)
@@ -157,14 +163,19 @@ struct SettingsView: View {
     }
 
     private var qualitySection: some View {
-        Section("Качество") {
-            Picker("Видео", selection: $settings.quality) {
+        Section {
+            Toggle("Предлагать варианты загрузки", isOn: $settings.askForVariant)
+            Picker(settings.askForVariant ? "Если выбора нет" : "Видео", selection: $settings.quality) {
                 ForEach(VideoQuality.allCases) { Text($0.title).tag($0) }
             }
             Picker("Режим по умолчанию", selection: $settings.mode) {
                 ForEach(DownloadMode.allCases) { Text($0.title).tag($0) }
             }
             Stepper("Одновременных загрузок: \(settings.maxConcurrent)", value: $settings.maxConcurrent, in: 1...6)
+        } header: {
+            Text("Качество")
+        } footer: {
+            Text("Если у видео несколько вариантов (разрешения, кодеки) или на странице несколько видео, приложение покажет выбор. «Оригинал» скачивает лучший поток без перекодирования.")
         }
     }
 

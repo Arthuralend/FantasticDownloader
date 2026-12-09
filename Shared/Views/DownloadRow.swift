@@ -8,6 +8,7 @@ import UIKit
 struct DownloadRow: View {
     let item: DownloadItem
     var onPreview: (URL) -> Void
+    var onOpenBrowser: (URL) -> Void = { _ in }
 
     @Environment(DownloadManager.self) private var manager
     @Environment(\.openURL) private var openURL
@@ -32,7 +33,10 @@ struct DownloadRow: View {
                 }
                 .font(Theme.mono(11))
 
-                if item.state.isActive {
+                if item.state == .choosing {
+                    OptionPicker(options: item.options) { manager.choose($0, for: item) }
+                        .padding(.top, 4)
+                } else if item.state.isActive {
                     NeonProgressBar(progress: item.progress, tint: item.platform.tint)
                         .frame(height: 5)
                         .padding(.top, 2)
@@ -43,6 +47,17 @@ struct DownloadRow: View {
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.6))
                         .fixedSize(horizontal: false, vertical: true)
+                    #if os(macOS)
+                    if item.canOpenInBrowser {
+                        Button {
+                            onOpenBrowser(item.sourceURL)
+                        } label: {
+                            Label("Открыть в браузере", systemImage: "safari")
+                        }
+                        .buttonStyle(NeonButtonStyle(compact: true))
+                        .padding(.top, 4)
+                    }
+                    #endif
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,7 +132,7 @@ struct DownloadRow: View {
     private var actions: some View {
         VStack(spacing: 8) {
             switch item.state {
-            case .queued, .resolving, .downloading, .processing:
+            case .queued, .resolving, .choosing, .downloading, .processing:
                 Button { manager.cancel(item) } label: { Image(systemName: "xmark") }
                     .buttonStyle(OrbButtonStyle(size: 34))
             case .completed:
@@ -198,6 +213,60 @@ struct NeonProgressBar: View {
                     }
                     .clipShape(Capsule())
                 }
+            }
+        }
+    }
+}
+
+/// Список вариантов загрузки (качество, отдельные видео, только звук).
+struct OptionPicker: View {
+    let options: [DownloadOption]
+    var onChoose: (DownloadOption) -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(options) { option in
+                Button { onChoose(option) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: option.symbol)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(option.isRecommended ? AnyShapeStyle(Theme.neon) : AnyShapeStyle(Theme.textSecondary))
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(option.title)
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if option.isRecommended {
+                                    Text("ЛУЧШЕЕ")
+                                        .font(Theme.mono(9, weight: .bold))
+                                        .foregroundStyle(.black)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Theme.cyan))
+                                }
+                            }
+                            Text(option.subtitle)
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(option.isRecommended ? Theme.cyan : Color.white.opacity(0.4))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(option.isRecommended ? Theme.cyan.opacity(0.6) : Theme.stroke, lineWidth: 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
             }
         }
     }
