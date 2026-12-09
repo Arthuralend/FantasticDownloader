@@ -14,7 +14,8 @@ struct YtDlpEngine: DownloadEngine {
         process.executableURL = binary
         process.arguments = arguments(for: request)
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = ["/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin"].joined(separator: ":")
+        env["PATH"] = [YtDlpManager.binDirectory.path, "/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin"]
+            .joined(separator: ":")
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         process.environment = env
@@ -68,7 +69,13 @@ struct YtDlpEngine: DownloadEngine {
 
         let files = state.files.filter { FileManager.default.fileExists(atPath: $0.path) }
         if process.terminationStatus != 0 || files.isEmpty {
-            throw EngineError(state.errorMessage ?? "yt-dlp завершился с кодом \(process.terminationStatus)")
+            var message = state.errorMessage ?? "yt-dlp завершился с кодом \(process.terminationStatus)"
+            if message.contains("Requested format is not available") {
+                message = ffmpeg == nil
+                    ? "Нужен ffmpeg: YouTube отдаёт видео и звук отдельно. Откройте Настройки → «Установить недостающее»."
+                    : "Подходящий формат не найден. Обновите компоненты в Настройках и попробуйте другое качество."
+            }
+            throw EngineError(message)
         }
         return files
     }
@@ -101,10 +108,10 @@ struct YtDlpEngine: DownloadEngine {
         case .video:
             let sort = request.quality.maxHeight.map { "res:\($0),vcodec:h264,acodec:m4a" } ?? "res,vcodec:h264,acodec:m4a"
             if ffmpeg != nil {
-                args += ["-f", "bv*+ba/b", "-S", sort, "--merge-output-format", "mp4"]
+                args += ["-f", "bv*+ba/b/bv*", "-S", sort, "--merge-output-format", "mp4"]
             } else {
                 // Без ffmpeg нельзя склеить отдельные дорожки — берём лучший единый файл.
-                args += ["-f", "b", "-S", sort]
+                args += ["-f", "b/w", "-S", sort]
             }
         }
         args.append(request.url.absoluteString)

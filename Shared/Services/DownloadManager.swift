@@ -102,7 +102,7 @@ final class DownloadManager {
             #if os(macOS)
             let manager = YtDlpManager.shared
             guard let binary = manager.binaryURL else {
-                throw EngineError("yt-dlp не установлен. Откройте настройки и нажмите «Установить».")
+                throw EngineError("yt-dlp не установлен. Откройте Настройки и нажмите «Установить недостающее».")
             }
             return YtDlpEngine(binary: binary, ffmpeg: manager.ffmpegURL, cookiesBrowser: settings.cookiesBrowser)
             #else
@@ -113,6 +113,12 @@ final class DownloadManager {
 
     private func run(_ item: DownloadItem) async {
         do {
+            #if os(macOS)
+            if settings.resolvedEngine == .ytdlp {
+                // На первом запуске компоненты ещё могут скачиваться.
+                await YtDlpManager.shared.waitUntilIdle()
+            }
+            #endif
             let engine = try makeEngine()
             let request = EngineRequest(url: item.sourceURL, mode: item.mode, quality: settings.quality,
                                         destination: Storage.downloadsDirectory)

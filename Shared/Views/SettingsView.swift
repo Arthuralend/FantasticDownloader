@@ -57,29 +57,25 @@ struct SettingsView: View {
                 ForEach(EngineKind.allCases) { Text($0.title).tag($0) }
             }
 
-            LabeledContent("yt-dlp") {
-                HStack(spacing: 10) {
-                    ytdlpStatus
-                    switch ytdlp.status {
-                    case .missing, .failed:
-                        Button("Установить") { Task { await ytdlp.install() } }
-                    case .ready(_, let managed):
-                        if managed {
-                            Button("Обновить") { Task { await ytdlp.install() } }
-                        }
-                    default:
-                        EmptyView()
+            ForEach(YtDlpManager.Tool.allCases) { tool in
+                LabeledContent {
+                    toolStatus(tool)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tool.title)
+                        Text(tool.purpose).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
 
-            LabeledContent("ffmpeg") {
-                if let ffmpeg = ytdlp.ffmpegURL {
-                    Text(ffmpeg.path).font(Theme.mono(11)).foregroundStyle(.secondary)
-                } else {
-                    Text("не найден — `brew install ffmpeg`")
-                        .font(Theme.mono(11)).foregroundStyle(Theme.amber)
-                }
+            HStack {
+                Button("Установить недостающее") { Task { await ytdlp.installMissing() } }
+                    .disabled(ytdlp.isBusy || YtDlpManager.Tool.allCases.allSatisfy { ytdlp.paths[$0] != nil })
+                Button("Обновить") { Task { await ytdlp.updateManaged() } }
+                    .disabled(ytdlp.isBusy)
+                Spacer()
+                Button("Проверить") { Task { await ytdlp.refresh() } }
+                    .disabled(ytdlp.isBusy)
             }
 
             Picker("Cookies из браузера", selection: $settings.cookiesBrowser) {
@@ -97,14 +93,14 @@ struct SettingsView: View {
         } header: {
             Text("Локальная загрузка")
         } footer: {
-            Text("yt-dlp поддерживает более 1000 сайтов. ffmpeg нужен для видео в высоком качестве (склейка дорожек) и для MP3. Cookies помогают с Instagram, Facebook и контентом, требующим входа.")
+            Text("Компоненты скачиваются автоматически при первом запуске. yt-dlp поддерживает более 1000 сайтов, ffmpeg склеивает видео со звуком, deno нужен для YouTube. Cookies помогают с Instagram, Facebook и контентом, требующим входа.")
         }
         .task { await ytdlp.refresh() }
     }
 
     @ViewBuilder
-    private var ytdlpStatus: some View {
-        switch ytdlp.status {
+    private func toolStatus(_ tool: YtDlpManager.Tool) -> some View {
+        switch ytdlp.status(of: tool) {
         case .checking:
             ProgressView().controlSize(.small)
         case .missing:
@@ -115,10 +111,11 @@ struct SettingsView: View {
             } else {
                 ProgressView().controlSize(.small)
             }
-        case .ready(let version, _):
-            Text(version).font(Theme.mono(12)).foregroundStyle(Theme.cyan)
+        case .ready(let version, let managed):
+            Text(managed ? version : "\(version) · системный")
+                .font(Theme.mono(12)).foregroundStyle(Theme.cyan)
         case .failed(let message):
-            Text(message).foregroundStyle(.red).lineLimit(2)
+            Text(message).foregroundStyle(.red).font(.caption).lineLimit(2)
         }
     }
     #endif
