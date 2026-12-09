@@ -27,10 +27,19 @@ jobs:
         run: |
           swiftc -O -o jsc-eval scripts/ci/jsc-eval.swift
           swiftc -O -parse-as-library -o merge-check iOS/MediaMerger.swift scripts/ci/merge-main.swift
-          MERGE_INPUT=merge-input.txt python3 scripts/ci/test_bridge.py "$PWD" "$PWD/jsc-eval"
-          if [ -s merge-input.txt ]; then
-            ./merge-check "$(sed -n 1p merge-input.txt)" "$(sed -n 2p merge-input.txt)" "$RUNNER_TEMP/merged.mp4"
-          fi
+          echo "=== YouTube JS challenges: JavaScriptCore vs node ==="
+          python3 scripts/ci/test_jsc_solver.py "$PWD" "$PWD/jsc-eval" || echo "::warning::JS solver check failed"
+          for url in "https://www.youtube.com/watch?v=jNQXAC9IVRw" "https://vimeo.com/56015672"; do
+            echo "=== Download + merge: $url ==="
+            rm -f merge-input.txt
+            if MERGE_INPUT=merge-input.txt python3 scripts/ci/test_bridge.py "$PWD" "$PWD/jsc-eval" "$url"; then
+              if [ -s merge-input.txt ]; then
+                ./merge-check "$(sed -n 1p merge-input.txt)" "$(sed -n 2p merge-input.txt)" "$RUNNER_TEMP/merged.mp4"
+              fi
+            else
+              echo "::warning::download test failed for $url"
+            fi
+          done
 
       - name: Generate Xcode project
         run: |

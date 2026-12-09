@@ -23,8 +23,9 @@ events = []
 fd_bridge.init_callbacks(emit=lambda p: events.append(json.loads(p)), is_cancelled=lambda j: False,
                          eval_js=eval_js, cache_dir=tempfile.mkdtemp())
 
-url = os.environ.get('TEST_URL', 'https://www.youtube.com/watch?v=jNQXAC9IVRw')
+url = sys.argv[3] if len(sys.argv) > 3 else 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
 dest = tempfile.mkdtemp()
+print('URL:', url)
 
 fd_bridge.run('analyze', json.dumps({'action': 'analyze', 'url': url}))
 event = events[-1]
