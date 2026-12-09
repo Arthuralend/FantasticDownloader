@@ -1,0 +1,25 @@
+# Сервер загрузок для iOS-версии Fantastic Downloader.
+# Это официальный образ открытого проекта cobalt (https://github.com/imputnet/cobalt).
+#
+# Запуск:   docker compose up -d
+# В приложении: Настройки → Адрес API → http://<IP-вашего-компьютера>:9000
+#
+# Для доступа вне дома разверните на VPS с доменом и HTTPS
+# и поменяйте API_URL на https://ваш-домен/
+services:
+  cobalt:
+    image: ghcr.io/imputnet/cobalt:11
+    container_name: fantastic-cobalt
+    init: true
+    read_only: true
+    restart: unless-stopped
+    ports:
+      - "9000:9000/tcp"
+    environment:
+      # Внешний адрес, по которому приложение достучится до сервера (с / в конце).
+      API_URL: "http://192.168.1.10:9000/"
+      # Раскомментируйте, чтобы закрыть сервер ключом (тот же ключ укажите в приложении):
+      # API_AUTH_REQUIRED: 1
+      # API_KEY_URL: "file:///keys.json"
+    # volumes:
+    #   - ./keys.json:/keys.json:ro

@@ -1,0 +1,62 @@
+name: FantasticDownloader
+options:
+  bundleIdPrefix: com.fantasticdownloader
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+targets:
+  FantasticDownloader-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - Shared
+      - iOS
+    settings:
+      base:
+        PRODUCT_NAME: Fantastic Downloader
+        PRODUCT_BUNDLE_IDENTIFIER: com.fantasticdownloader.app
+        INFOPLIST_FILE: iOS/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+
+  FantasticDownloader-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - Shared
+      - macOS
+    settings:
+      base:
+        PRODUCT_NAME: Fantastic Downloader
+        PRODUCT_BUNDLE_IDENTIFIER: com.fantasticdownloader.mac
+        INFOPLIST_FILE: macOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: macOS/FantasticDownloader.entitlements
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES
+
+schemes:
+  FantasticDownloader-iOS:
+    build:
+      targets:
+        FantasticDownloader-iOS: all
+    run:
+      config: Debug
+  FantasticDownloader-macOS:
+    build:
+      targets:
+        FantasticDownloader-macOS: all
+    run:
+      config: Debug
