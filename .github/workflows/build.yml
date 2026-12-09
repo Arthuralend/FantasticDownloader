@@ -26,25 +26,23 @@ jobs:
 
       - name: Build macOS app
         run: |
-          set -o pipefail
           xcodebuild -project FantasticDownloader.xcodeproj \
             -scheme FantasticDownloader-macOS -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
-            build | xcpretty || exit 1
+            build > xcodebuild.log 2>&1 || { grep -E "error:" xcodebuild.log | sort -u | head -150; tail -30 xcodebuild.log; exit 1; }
           mkdir -p dist
           ditto -c -k --keepParent "build/Build/Products/Release/Fantastic Downloader.app" "dist/FantasticDownloader-macOS.zip"
 
       - name: Build iOS app (unsigned)
         run: |
-          set -o pipefail
           xcodebuild -project FantasticDownloader.xcodeproj \
             -scheme FantasticDownloader-iOS -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build | xcpretty || exit 1
+            build > xcodebuild.log 2>&1 || { grep -E "error:" xcodebuild.log | sort -u | head -150; tail -30 xcodebuild.log; exit 1; }
           mkdir -p Payload
           cp -R "build/Build/Products/Release-iphoneos/Fantastic Downloader.app" Payload/
           zip -qry dist/FantasticDownloader-iOS-unsigned.ipa Payload

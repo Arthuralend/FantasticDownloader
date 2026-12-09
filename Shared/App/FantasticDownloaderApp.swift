@@ -5,14 +5,12 @@ struct FantasticDownloaderApp: App {
     @State private var manager = DownloadManager()
 
     var body: some Scene {
+        #if os(macOS)
         WindowGroup {
             ContentView()
                 .environment(manager)
-                #if os(macOS)
                 .frame(minWidth: 460, minHeight: 720)
-                #endif
         }
-        #if os(macOS)
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 540, height: 900)
         .commands {
@@ -21,6 +19,11 @@ struct FantasticDownloaderApp: App {
 
         Settings {
             SettingsView()
+        }
+        #else
+        WindowGroup {
+            ContentView()
+                .environment(manager)
         }
         #endif
     }
