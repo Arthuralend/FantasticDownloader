@@ -275,7 +275,8 @@ final class YtDlpManager {
             case .ffmpeg, .ffprobe:
                 // «ffmpeg version 7.1 Copyright …» → «7.1»
                 let parts = line.split(separator: " ")
-                return parts.count > 2 ? String(parts[2]) : line
+                guard parts.count > 2 else { return line }
+                return String(parts[2].split(separator: "-").first ?? parts[2])
             case .deno:
                 // «deno 2.1.4 (stable, …)» → «2.1.4»
                 let parts = line.split(separator: " ")
