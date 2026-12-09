@@ -34,6 +34,10 @@ jobs:
             build > xcodebuild.log 2>&1 || { grep -E "error:" xcodebuild.log | sort -u | head -150; tail -30 xcodebuild.log; exit 1; }
           mkdir -p dist
           ditto -c -k --keepParent "build/Build/Products/Release/Fantastic Downloader.app" "dist/FantasticDownloader-macOS.zip"
+          mkdir -p dmg
+          cp -R "build/Build/Products/Release/Fantastic Downloader.app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Fantastic Downloader" -srcfolder dmg -ov -format UDZO "dist/FantasticDownloader.dmg"
 
       - name: Build iOS app (unsigned)
         run: |
